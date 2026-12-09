@@ -4,7 +4,7 @@ OBS Studio 向けの、音に合わせて意味のない幾何学図形がふわ
 
 An input source plugin for OBS Studio that draws meaningless geometric shapes drifting softly with the sound. The name is a coined word from ambient, ambiguous, and geometry.
 
-[配信プラグイン倉庫くん](https://soko-kun.allegromoltov.jp/plugins/allegromoltov/audio-ambigeometry) にも掲載しています。 / Also listed on [Plugin Soko-kun](https://soko-kun.allegromoltov.jp/plugins/allegromoltov/audio-ambigeometry?lang=en).
+[配信プラグイン倉庫くん](https://soko-kun.a11v.dev/plugins/allegromoltov/audio-ambigeometry) にも掲載しています。 / Also listed on [Plugin Soko-kun](https://soko-kun.a11v.dev/plugins/allegromoltov/audio-ambigeometry?lang=en).
 
 ![オーディオアンビジオメトリのプロパティを変えながら、音に合わせて線の図形が動く様子](docs/images/audio-ambigeometry.gif)
 
