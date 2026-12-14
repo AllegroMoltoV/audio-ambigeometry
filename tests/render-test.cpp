@@ -79,6 +79,70 @@ Signal tone(double amplitude = 0.5)
 	return s;
 }
 
+// 正の有限な半精度浮動小数点数では、1.0 のビット列が 0x3c00。
+bool exceeds_sdr_white(obs_source_t *source)
+{
+	obs_enter_graphics();
+	gs_texrender_t *target = gs_texrender_create(GS_RGBA16F, GS_ZS_NONE);
+	gs_stagesurf_t *stage = gs_stagesurface_create(kSourceWidth, kSourceHeight, GS_RGBA16F);
+	bool bright = false;
+	if (target && stage &&
+	    gs_texrender_begin_with_color_space(target, kSourceWidth, kSourceHeight, GS_CS_709_EXTENDED)) {
+		vec4 clear = {};
+		gs_clear(GS_CLEAR_COLOR, &clear, 0.0f, 0);
+		gs_ortho(0.0f, float(kSourceWidth), 0.0f, float(kSourceHeight), -100.0f, 100.0f);
+		obs_source_video_render(source);
+		gs_texrender_end(target);
+		gs_stage_texture(stage, gs_texrender_get_texture(target));
+		uint8_t *pixels = nullptr;
+		uint32_t stride = 0;
+		if (gs_stagesurface_map(stage, &pixels, &stride)) {
+			for (uint32_t y = 0; y < kSourceHeight; ++y) {
+				for (uint32_t x = 0; x < kSourceWidth; ++x) {
+					uint16_t red;
+					std::memcpy(&red, pixels + y * stride + x * 8, sizeof(red));
+					bright = bright || (red > 0x3c00 && red < 0x7c00);
+				}
+			}
+			gs_stagesurface_unmap(stage);
+		}
+	}
+	gs_stagesurface_destroy(stage);
+	gs_texrender_destroy(target);
+	obs_leave_graphics();
+	return bright;
+}
+
+void check_brightness(Checker &c, obs_source_t *audio)
+{
+	uint64_t position = 0;
+	int sharp_pixels = 0;
+	for (int mode : {0, 1, 2}) {
+		auto *source = create_visualizer([mode](obs_data_t *s) {
+			obs_data_set_int(s, "trail", mode == 0 ? 0 : 90);
+			obs_data_set_bool(s, "glow", mode == 2);
+			obs_data_set_int(s, "brightness", 200);
+			obs_data_set_double(s, "hue_speed", 0.0);
+			obs_data_set_int(s, "saturation", 50);
+			obs_data_set_int(s, "shape_count", 1);
+		});
+		Image image;
+		const bool ok = pump(audio, tone(0.95), position, 32) && render(source, image);
+		c.expect(ok && count_visible(image) > 0, "bright SDR lines missing");
+		int peak_green = 0;
+		for (size_t i = 1; i < image.rgba.size(); i += 4)
+			peak_green = std::max<int>(peak_green, image.rgba[i]);
+		c.expect(peak_green > 128, "SDR brightness did not exceed the 50% green component at 100%");
+		c.expect(pump(audio, tone(0.95), position, 2) && exceeds_sdr_white(source),
+			 "HDR peak did not exceed SDR white in mode " + std::to_string(mode));
+		if (mode == 1)
+			sharp_pixels = count_visible(image);
+		if (mode == 2)
+			c.expect(count_visible(image) > sharp_pixels, "glow did not spread beyond the lines");
+		obs_source_release(source);
+	}
+}
+
 // 音が届くと線が描かれる
 void scenario_sound(Checker &c)
 {
@@ -94,6 +158,7 @@ void scenario_sound(Checker &c)
 		c.expect(visible > 100, "too few visible pixels with sound: " + std::to_string(visible));
 	}
 	obs_source_release(source);
+	check_brightness(c, audio);
 	obs_source_release(audio);
 }
 

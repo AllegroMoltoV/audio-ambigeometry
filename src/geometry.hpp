@@ -26,6 +26,7 @@ struct GeometrySettings {
 	float hue_cycles_per_minute = 6.0f;
 	// 彩度 (0〜1)
 	float saturation = 0.8f;
+	float brightness = 1.0f;
 };
 
 struct Vertex {

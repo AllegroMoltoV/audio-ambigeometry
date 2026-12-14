@@ -174,6 +174,36 @@ void test_geometry_limits()
 	}
 }
 
+void test_brightness()
+{
+	AudioAnalyzer a;
+	Features features{};
+	features.level_att = 0.5f;
+	std::vector<Vertex> out(kMaxVertices);
+	for (Pattern pattern : {Pattern::Polygons, Pattern::Ring, Pattern::Lissajous}) {
+		GeometrySettings s;
+		s.pattern = pattern;
+		s.saturation = 0.0f;
+		auto check = [&](uint32_t expected) {
+			const size_t n = build_geometry(s, features, a.wave(), AudioAnalyzer::kWave, 0.0, 640.0f,
+							360.0f, out.data());
+			bool matches = n > 0;
+			for (size_t i = 0; i < n; ++i)
+				matches = matches && out[i].color == expected;
+			expect(matches, "unexpected brightness or alpha for pattern " +
+						std::to_string(static_cast<int>(pattern)));
+		};
+		check(0x80bfbfbf);
+		s.brightness = 0.5f;
+		check(0x80606060);
+		features.level_att = 1.0f;
+		check(0xff808080);
+		s.brightness = 0.0f;
+		check(0xff000000);
+		features.level_att = 0.5f;
+	}
+}
+
 // 無音では頂点の色が透明になる
 void test_geometry_silence_is_transparent()
 {
@@ -198,6 +228,7 @@ int main()
 	test_transient();
 	test_level();
 	test_geometry_limits();
+	test_brightness();
 	test_geometry_silence_is_transparent();
 	if (failures == 0) {
 		std::cout << "PASS analysis\n";
