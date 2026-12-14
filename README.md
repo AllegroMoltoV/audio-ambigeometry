@@ -21,6 +21,8 @@ An input source that receives sound from OBS Studio audio sources or the final m
 - **Symmetry・対称の数** - 図形を中心のまわりに等角で複製する数
 - **Trail・残像** - 前のフレームの図形を薄めて残す量
 - **Hue cycles per minute・色相が1分に巡る回数** と **Saturation・彩度** - 色の変わり方
+- Brightness・明度 - 音量に合わせて変わる線の明るさ
+- Glow with trails・残像にグローを適用 - 線と残像の光の広がり
 
 ## Installation / インストール
 
@@ -104,13 +106,29 @@ To react only to background music and not to your voice, select only the music s
 | Number of shapes | 図形の数 | 1 ~ 12 | 6 |
 | Symmetry | 対称の数 | 1 ~ 8 | 1 |
 | Trail | 残像 | 0% ~ 98% | 90% |
+| Glow with trails | 残像にグローを適用 | Off / On | Off |
 | Hue cycles per minute | 色相が1分に巡る回数 | 0 ~ 60 | 6 |
 | Saturation | 彩度 | 0% ~ 100% | 80% |
+| Brightness | 明度 | 0% ~ 200% | 100% |
 | Width / Height | 幅・高さ | 16 ~ 4096 | 1280 / 720 |
 
 図形の数は、漂う多角形を選んだときだけ表示されます。リサージュは左右の音の波形を横と縦にした図形で、左右が同じ音では、少し遅らせた音を縦に使います。残像を 0% にすると、前のフレームを残す処理そのものを行いません。
 
 Number of shapes appears only for Drifting polygons. Lissajous plots the left and right waveforms on the horizontal and vertical axes; for sound with identical channels, it uses a slightly delayed copy for the vertical axis. A trail of 0% skips the trail processing entirely.
+
+### Brightness and glow / 明度とグロー
+
+明度 100% で従来の明るさを保ち、50% で線の明度が半分になります。0% では線が黒くなります。明度を変えても、音量に応じた不透明度の変化はそのままです。
+
+線を発光させたいときは、明度を 100% より上げ、残像を有効にして「残像にグローを適用」をオンにします。線と残像が太く柔らかく広がります。残像が 0% のときにグローは使えません。
+
+OBS の HDR キャンバスでは、明度を 100% より上げると SDR の基準白を超える光を描けます。SDR では色成分が上限に達すると、それ以上明るくならず、色が白に近づく場合があります。
+
+Brightness defaults to 100%, preserving the original look. At 50% the brightness is halved. At 0% the lines are black. Opacity still follows the audio level.
+
+For a luminous effect, raise Brightness above 100%, set Trail above 0%, and enable Glow with trails. This softens and widens both the lines and their trails. Glow is unavailable at 0% Trail.
+
+On an HDR canvas, brightness above 100% allows highlights to exceed SDR reference white. In SDR, color channels clip at their maximum and colors may appear washed out.
 
 ## Known Behavior / 既知の挙動
 
@@ -182,6 +200,11 @@ GPL-2.0 License (GPL-2.0-or-later)
 AllegroMoltoV - https://www.allegromoltov.jp
 
 ## Changelog / 更新情報
+
+### v1.1.0
+
+- 全図形に明度調整、HDR 出力、残像を使ったグローを追加しました。
+- Added brightness control, HDR output, and optional glow with trails for all patterns.
 
 ### v1.0.0
 

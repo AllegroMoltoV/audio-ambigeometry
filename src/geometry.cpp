@@ -237,7 +237,7 @@ size_t build_geometry(const GeometrySettings &settings, const Features &features
 	// 無音では小さく、透明になる
 	const float scale = 0.15f + 0.85f * level;
 	const float alpha = level;
-	const float value = 0.5f + 0.5f * level;
+	const float value = (0.5f + 0.5f * level) * settings.brightness;
 	const float hue = frac(static_cast<float>(time) * settings.hue_cycles_per_minute / 60.0f);
 
 	Builder builder(out, per_copy);

@@ -52,6 +52,9 @@ constexpr const char *kSymmetry = "symmetry";
 constexpr const char *kTrail = "trail";
 constexpr const char *kHueSpeed = "hue_speed";
 constexpr const char *kSaturation = "saturation";
+constexpr const char *kBrightness = "brightness";
+constexpr const char *kGlow = "glow";
+constexpr int kMaxBrightness = 200;
 constexpr const char *kWidth = "width";
 constexpr const char *kHeight = "height";
 
@@ -89,6 +92,7 @@ public:
 			param_image_ = gs_effect_get_param_by_name(effect_, "image");
 			param_decay_ = gs_effect_get_param_by_name(effect_, "decay");
 			param_fade_step_ = gs_effect_get_param_by_name(effect_, "fade_step");
+			param_gain_ = gs_effect_get_param_by_name(effect_, "gain");
 		} else {
 			obs_log(LOG_WARNING, "[audio_ambigeometry] Failed to load effect: ambigeometry.effect");
 		}
@@ -136,6 +140,12 @@ public:
 		geometry.hue_cycles_per_minute =
 			static_cast<float>(std::clamp(obs_data_get_double(settings, kHueSpeed), 0.0, 60.0));
 		geometry.saturation = static_cast<float>(get_int_clamped(settings, kSaturation, 0, 100)) / 100.0f;
+		const float brightness =
+			static_cast<float>(get_int_clamped(settings, kBrightness, 0, kMaxBrightness)) / 100.0f;
+		// 100% を超える分は SDR で線を描くとき、HDR で線形光へ変換した後に掛ける。
+		geometry.brightness = std::min(brightness, 1.0f);
+		gain_ = std::max(brightness, 1.0f);
+		glow_ = obs_data_get_bool(settings, kGlow);
 		geometry_ = geometry;
 		trail_ = static_cast<float>(get_int_clamped(settings, kTrail, 0, kMaxTrail)) / 100.0f;
 		width_ = static_cast<uint32_t>(get_int_clamped(settings, kWidth, kMinSize, kMaxSize));
@@ -188,29 +198,43 @@ public:
 		if (advance) {
 			gs_vb_data *data = gs_vertexbuffer_get_data(vertex_buffer_);
 			for (size_t i = 0; i < vertex_count_; ++i) {
-				vec3_set(&data->points[i], vertices_[i].x, vertices_[i].y, 0.0f);
+				// 平面図形で未使用の Z 成分に明度倍率を載せ、線の描画時の定数転送を省く。
+				vec3_set(&data->points[i], vertices_[i].x, vertices_[i].y, gain_);
 				data->colors[i] = vertices_[i].color;
 			}
+			// 動的バッファの確保量に関係なく、今回描く頂点だけを転送する。
+			data->num = vertex_count_;
 			gs_vertexbuffer_flush(vertex_buffer_);
 		}
 
 		const bool previous_srgb = gs_framebuffer_srgb_enabled();
 		gs_enable_framebuffer_srgb(false);
 		gs_blend_state_push();
+		const bool hdr = gs_get_color_space() == GS_CS_709_EXTENDED;
+		gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
 
 		if (trail_ <= 0.0f) {
 			trail_valid_ = false;
-			gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-			DrawLines();
+			if (hdr)
+				gs_effect_set_float(param_gain_, gain_);
+			DrawLines(hdr ? "LinesHDR" : gain_ > 1.0f ? "LinesBoost" : "Lines");
 		} else {
 			if (advance) {
-				AdvanceTrail();
+				AdvanceTrail(hdr);
 			}
 			gs_texture_t *texture = gs_texrender_get_texture(trails_[current_]);
 			if (trail_valid_ && texture) {
-				gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-				gs_effect_set_texture(param_image_, texture);
-				while (gs_effect_loop(effect_, "Copy")) {
+				const char *tech = glow_ ? "Glow" : "Copy";
+				if (hdr) {
+					gs_effect_set_texture_srgb(param_image_, texture);
+					if (gain_ > 1.0f) {
+						gs_effect_set_float(param_gain_, gain_);
+						tech = glow_ ? "GlowHDR" : "CopyHDR";
+					}
+				} else {
+					gs_effect_set_texture(param_image_, texture);
+				}
+				while (gs_effect_loop(effect_, tech)) {
 					gs_draw_sprite(texture, 0, width_, height_);
 				}
 			}
@@ -238,49 +262,54 @@ private:
 		}
 	}
 
-	void DrawLines()
+	void DrawLines(const char *technique)
 	{
 		if (vertex_count_ == 0) {
 			return;
 		}
 		gs_load_vertexbuffer(vertex_buffer_);
 		gs_load_indexbuffer(nullptr);
-		while (gs_effect_loop(effect_, "Lines")) {
+		while (gs_effect_loop(effect_, technique)) {
 			gs_draw(GS_LINES, 0, static_cast<uint32_t>(vertex_count_));
 		}
 		gs_load_vertexbuffer(nullptr);
 	}
 
-	void AdvanceTrail()
+	void AdvanceTrail(bool hdr)
 	{
-		if (trail_width_ != width_ || trail_height_ != height_) {
+		// グローでは縮小した残像を線形補間で広げる。追加の描画パスを使わない。
+		const uint32_t w = glow_ ? (width_ + 2) / 3 : width_;
+		const uint32_t h = glow_ ? (height_ + 2) / 3 : height_;
+		if (trail_width_ != w || trail_height_ != h) {
 			trail_valid_ = false;
-			trail_width_ = width_;
-			trail_height_ = height_;
+			trail_width_ = w;
+			trail_height_ = h;
 		}
 		const int previous = current_;
 		current_ ^= 1;
 		gs_texrender_reset(trails_[current_]);
-		if (!gs_texrender_begin(trails_[current_], width_, height_)) {
+		if (!gs_texrender_begin(trails_[current_], w, h)) {
 			trail_valid_ = false;
 			return;
 		}
-		vec4 clear = {};
-		gs_clear(GS_CLEAR_COLOR, &clear, 0.0f, 0);
 		gs_ortho(0.0f, static_cast<float>(width_), 0.0f, static_cast<float>(height_), -100.0f, 100.0f);
 
 		gs_texture_t *last = gs_texrender_get_texture(trails_[previous]);
 		if (trail_valid_ && last) {
-			gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
+			// 減衰後の残像で全面を上書きするため、描画先の読み取りと合成を省く。
+			gs_enable_blending(false);
 			gs_effect_set_texture(param_image_, last);
 			gs_effect_set_float(param_decay_, trail_);
 			gs_effect_set_float(param_fade_step_, kFadeStep);
 			while (gs_effect_loop(effect_, "Fade")) {
 				gs_draw_sprite(last, 0, width_, height_);
 			}
+			gs_enable_blending(true);
+		} else {
+			vec4 clear = {};
+			gs_clear(GS_CLEAR_COLOR, &clear, 0.0f, 0);
 		}
-		gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-		DrawLines();
+		DrawLines(!hdr && gain_ > 1.0f ? "LinesBoost" : "Lines");
 		gs_texrender_end(trails_[current_]);
 		trail_valid_ = true;
 	}
@@ -292,6 +321,8 @@ private:
 	AudioAnalyzer analyzer_;
 
 	GeometrySettings geometry_;
+	float gain_ = 1.0f;
+	bool glow_ = false;
 	float trail_ = kDefaultTrail / 100.0f;
 	uint32_t width_ = kDefaultWidth;
 	uint32_t height_ = kDefaultHeight;
@@ -305,6 +336,7 @@ private:
 	gs_eparam_t *param_image_ = nullptr;
 	gs_eparam_t *param_decay_ = nullptr;
 	gs_eparam_t *param_fade_step_ = nullptr;
+	gs_eparam_t *param_gain_ = nullptr;
 	gs_vertbuffer_t *vertex_buffer_ = nullptr;
 	gs_texrender_t *trails_[2] = {nullptr, nullptr};
 	int current_ = 0;
@@ -374,10 +406,18 @@ obs_properties_t *get_properties(void *data)
 	obs_properties_add_int_slider(props, kSymmetry, obs_module_text("Symmetry"), kMinSymmetry, kMaxSymmetry, 1);
 	obs_property_t *trail = obs_properties_add_int_slider(props, kTrail, obs_module_text("Trail"), 0, kMaxTrail, 1);
 	obs_property_int_set_suffix(trail, "%");
+	obs_property_set_modified_callback(trail, [](obs_properties_t *p, obs_property_t *, obs_data_t *s) {
+		obs_property_set_enabled(obs_properties_get(p, kGlow), obs_data_get_int(s, kTrail) > 0);
+		return true;
+	});
+	obs_properties_add_bool(props, kGlow, obs_module_text("Glow"));
 	obs_properties_add_float_slider(props, kHueSpeed, obs_module_text("HueSpeed"), 0.0, 60.0, 0.5);
 	obs_property_t *saturation =
 		obs_properties_add_int_slider(props, kSaturation, obs_module_text("Saturation"), 0, 100, 1);
 	obs_property_int_set_suffix(saturation, "%");
+	obs_property_t *brightness =
+		obs_properties_add_int_slider(props, kBrightness, obs_module_text("Brightness"), 0, kMaxBrightness, 1);
+	obs_property_int_set_suffix(brightness, "%");
 	obs_properties_add_int(props, kWidth, obs_module_text("Width"), kMinSize, kMaxSize, 1);
 	obs_properties_add_int(props, kHeight, obs_module_text("Height"), kMinSize, kMaxSize, 1);
 	return props;
@@ -413,6 +453,8 @@ extern "C" void register_ambigeometry_source(void)
 		obs_data_set_default_int(settings, kTrail, kDefaultTrail);
 		obs_data_set_default_double(settings, kHueSpeed, 6.0);
 		obs_data_set_default_int(settings, kSaturation, 80);
+		obs_data_set_default_int(settings, kBrightness, 100);
+		obs_data_set_default_bool(settings, kGlow, false);
 		obs_data_set_default_int(settings, kWidth, kDefaultWidth);
 		obs_data_set_default_int(settings, kHeight, kDefaultHeight);
 	};
@@ -428,6 +470,13 @@ extern "C" void register_ambigeometry_source(void)
 	};
 	info.video_render = [](void *data, gs_effect_t *) {
 		static_cast<AmbigeometrySource *>(data)->Render();
+	};
+	info.video_get_color_space = [](void *, size_t count, const gs_color_space *spaces) {
+		for (size_t i = 0; i < count; ++i) {
+			if (spaces[i] == GS_CS_709_EXTENDED || spaces[i] == GS_CS_SRGB)
+				return spaces[i];
+		}
+		return GS_CS_SRGB;
 	};
 	obs_register_source(&info);
 }

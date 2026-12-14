@@ -9,6 +9,13 @@ uniform float4x4 ViewProj;
 uniform texture2d image;
 uniform float decay;
 uniform float fade_step;
+uniform float gain;
+
+sampler_state glow_sampler {
+	Filter = Linear;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
 
 sampler_state point_sampler {
     Filter   = Point;
@@ -29,7 +36,7 @@ struct VertTex {
 VertColor VSLines(VertColor v_in)
 {
     VertColor v_out;
-    v_out.pos = mul(float4(v_in.pos.xyz, 1.0), ViewProj);
+    v_out.pos = mul(float4(v_in.pos.xy, 0.0, 1.0), ViewProj);
     v_out.color = v_in.color;
     return v_out;
 }
@@ -60,6 +67,39 @@ float4 PSCopy(VertTex v_in) : TARGET
     return image.Sample(point_sampler, v_in.uv);
 }
 
+VertColor VSLinesBoost(VertColor v_in)
+{
+	VertColor v_out;
+	v_out.pos = mul(float4(v_in.pos.xy, 0.0, 1.0), ViewProj);
+	v_out.color = float4(saturate(v_in.color.rgb * v_in.pos.z), v_in.color.a);
+	return v_out;
+}
+
+float4 PSLinesHDR(VertColor v_in) : TARGET
+{
+	// OBS と同じく、不透明度を掛けた sRGB を線形光に変換する。
+	float3 c = v_in.color.rgb * v_in.color.a;
+	float3 linear_rgb = lerp(c / 12.92, pow((c + 0.055) / 1.055, float3(2.4, 2.4, 2.4)), step(0.04045, c));
+	return float4(linear_rgb * gain, v_in.color.a);
+}
+
+float4 PSCopyHDR(VertTex v_in) : TARGET
+{
+	float4 c = image.Sample(point_sampler, v_in.uv);
+	return float4(c.rgb * gain, c.a);
+}
+
+float4 PSGlow(VertTex v_in) : TARGET
+{
+	return image.Sample(glow_sampler, v_in.uv);
+}
+
+float4 PSGlowHDR(VertTex v_in) : TARGET
+{
+	float4 c = image.Sample(glow_sampler, v_in.uv);
+	return float4(c.rgb * gain, c.a);
+}
+
 technique Lines
 {
     pass
@@ -85,4 +125,49 @@ technique Copy
         vertex_shader = VSTex(v_in);
         pixel_shader  = PSCopy(v_in);
     }
+}
+
+technique LinesBoost
+{
+	pass
+	{
+		vertex_shader = VSLinesBoost(v_in);
+		pixel_shader  = PSLines(v_in);
+	}
+}
+
+technique LinesHDR
+{
+	pass
+	{
+		vertex_shader = VSLines(v_in);
+		pixel_shader  = PSLinesHDR(v_in);
+	}
+}
+
+technique CopyHDR
+{
+	pass
+	{
+		vertex_shader = VSTex(v_in);
+		pixel_shader  = PSCopyHDR(v_in);
+	}
+}
+
+technique Glow
+{
+	pass
+	{
+		vertex_shader = VSTex(v_in);
+		pixel_shader  = PSGlow(v_in);
+	}
+}
+
+technique GlowHDR
+{
+	pass
+	{
+		vertex_shader = VSTex(v_in);
+		pixel_shader  = PSGlowHDR(v_in);
+	}
 }
