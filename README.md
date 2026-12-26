@@ -1,5 +1,7 @@
 # オーディオアンビジオメトリ / Audio Ambigeometry
 
+[![a11v lab](https://a11v.dev/badge.svg)](https://a11v.dev/audio-ambigeometry)
+
 OBS Studio 向けの、音に合わせて意味のない幾何学図形がふわふわと漂う入力ソースのプラグインです。名前は ambient (環境の) と ambiguous (あいまいな) と geometry (幾何学) を合わせた造語です。
 
 An input source plugin for OBS Studio that draws meaningless geometric shapes drifting softly with the sound. The name is a coined word from ambient, ambiguous, and geometry.
@@ -209,3 +211,11 @@ AllegroMoltoV - https://www.allegromoltov.jp
 ### v1.0.0
 
 - 最初の公開版です。
+
+---
+
+<img src="https://raw.githubusercontent.com/AllegroMoltoV/a11v-dev/main/site/assets/logo-on-light.svg#gh-light-mode-only" alt="a11v lab" width="120"><img src="https://raw.githubusercontent.com/AllegroMoltoV/a11v-dev/main/site/assets/logo-on-dark.svg#gh-dark-mode-only" alt="a11v lab" width="120">
+
+by [a11v lab](https://a11v.dev/audio-ambigeometry).
+
+a11v lab のロゴは、このリポジトリのライセンスの対象外です。 / The a11v lab logo is not covered by this repository's license.
